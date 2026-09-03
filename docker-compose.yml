@@ -1,0 +1,42 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: fittracker-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: fittracker
+      POSTGRES_USER: ${DB_USERNAME:-fittracker}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-fittracker}
+    ports:
+      - "5432:5432"
+    volumes:
+      - fittracker-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-fittracker} -d fittracker"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: fittracker-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/fittracker
+      DB_USERNAME: ${DB_USERNAME:-fittracker}
+      DB_PASSWORD: ${DB_PASSWORD:-fittracker}
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_ACCESS_EXPIRATION_MS: ${JWT_ACCESS_EXPIRATION_MS:-900000}
+      JWT_REFRESH_EXPIRATION_MS: ${JWT_REFRESH_EXPIRATION_MS:-2592000000}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-*}
+      SERVER_PORT: 8080
+    ports:
+      - "8080:8080"
+
+volumes:
+  fittracker-postgres-data:

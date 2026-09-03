@@ -1,0 +1,62 @@
+package com.pushprajjaiswal.fittracker.workout.entity;
+
+import com.pushprajjaiswal.fittracker.common.audit.Auditable;
+import jakarta.persistence.CascadeType;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.Table;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.EqualsAndHashCode;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+
+/**
+ * {@code organizationId} follows the exact same reserved-for-later pattern as
+ * {@code User.organizationId}: NULL today, becomes the tenant boundary once a
+ * trainer can assign plans to gym members.
+ */
+@Entity
+@Table(name = "workout_plans")
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
+@EqualsAndHashCode(callSuper = false, of = "id")
+public class WorkoutPlan extends Auditable {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.UUID)
+    @Column(name = "id", updatable = false, nullable = false)
+    private UUID id;
+
+    @Column(name = "user_id", nullable = false)
+    private UUID userId;
+
+    @Column(name = "organization_id")
+    private UUID organizationId;
+
+    @Column(name = "name", nullable = false)
+    private String name;
+
+    @Column(name = "active", nullable = false)
+    @Builder.Default
+    private boolean active = true;
+
+    // Deliberately not @OrderBy("dayOfWeek ASC") - dayOfWeek is stored as its
+    // enum name (MONDAY, TUESDAY, ...), and alphabetical order on that string
+    // is not calendar order. Callers sort by DayOfWeek.getValue() instead.
+    @OneToMany(mappedBy = "workoutPlan", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
+    @Builder.Default
+    private List<WorkoutPlanDay> days = new ArrayList<>();
+}
