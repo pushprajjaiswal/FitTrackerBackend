@@ -3,8 +3,10 @@ package com.pushprajjaiswal.fittracker.exercise.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.pushprajjaiswal.fittracker.common.exception.ExerciseAlreadyExistsException;
 import com.pushprajjaiswal.fittracker.common.exception.ResourceNotFoundException;
 import com.pushprajjaiswal.fittracker.common.response.PageResponse;
 import com.pushprajjaiswal.fittracker.exercise.dto.CreateExerciseRequest;
@@ -53,24 +55,46 @@ class ExerciseServiceImplTest {
         ExerciseResponse response =
                 new ExerciseResponse(exercise.getId(), "Bench press", MuscleGroup.CHEST, null, null);
 
-        when(exerciseRepository.findByNameContainingIgnoreCase("bench", pageable))
+        when(exerciseRepository.search("bench", null, null, pageable))
                 .thenReturn(new PageImpl<>(List.of(exercise), pageable, 1));
         when(exerciseMapper.toResponse(exercise)).thenReturn(response);
 
-        PageResponse<ExerciseResponse> result = exerciseService.search("bench", pageable);
+        PageResponse<ExerciseResponse> result = exerciseService.search("bench", null, null, pageable);
 
         assertThat(result.items()).containsExactly(response);
         assertThat(result.totalElements()).isEqualTo(1);
     }
 
     @Test
-    void search_withBlankQuery_returnsAllExercises() {
+    void search_withBlankQuery_passesNullSoTheFilterIsIgnored() {
         Pageable pageable = PageRequest.of(0, 20);
-        when(exerciseRepository.findAll(pageable)).thenReturn(new PageImpl<>(List.<Exercise>of()));
+        when(exerciseRepository.search(null, null, null, pageable)).thenReturn(new PageImpl<>(List.<Exercise>of()));
 
-        PageResponse<ExerciseResponse> result = exerciseService.search("  ", pageable);
+        PageResponse<ExerciseResponse> result = exerciseService.search("  ", null, "  ", pageable);
 
         assertThat(result.items()).isEmpty();
+    }
+
+    @Test
+    void search_withMuscleGroupAndEquipment_passesBothFiltersThrough() {
+        Pageable pageable = PageRequest.of(0, 20);
+        when(exerciseRepository.search(null, MuscleGroup.BACK, "Barbell", pageable))
+                .thenReturn(new PageImpl<>(List.<Exercise>of()));
+
+        exerciseService.search(null, MuscleGroup.BACK, "Barbell", pageable);
+
+        verify(exerciseRepository).search(null, MuscleGroup.BACK, "Barbell", pageable);
+    }
+
+    @Test
+    void search_trimsWhitespaceAroundFilters() {
+        Pageable pageable = PageRequest.of(0, 20);
+        when(exerciseRepository.search("bench", null, "Cable", pageable))
+                .thenReturn(new PageImpl<>(List.<Exercise>of()));
+
+        exerciseService.search("  bench  ", null, "  Cable  ", pageable);
+
+        verify(exerciseRepository).search("bench", null, "Cable", pageable);
     }
 
     @Test
@@ -94,11 +118,37 @@ class ExerciseServiceImplTest {
         ExerciseResponse response =
                 new ExerciseResponse(saved.getId(), "Overhead press", MuscleGroup.SHOULDERS, "Barbell", null);
 
+        when(exerciseRepository.existsByNameIgnoreCase("Overhead press")).thenReturn(false);
         when(exerciseRepository.save(any(Exercise.class))).thenReturn(saved);
         when(exerciseMapper.toResponse(saved)).thenReturn(response);
 
         ExerciseResponse result = exerciseService.create(request);
 
         assertThat(result.name()).isEqualTo("Overhead press");
+    }
+
+    @Test
+    void create_withAnAlreadyTakenName_throwsWithoutEverCallingSave() {
+        CreateExerciseRequest request = new CreateExerciseRequest("Bench press", MuscleGroup.CHEST, null, null);
+        when(exerciseRepository.existsByNameIgnoreCase("Bench press")).thenReturn(true);
+
+        assertThatThrownBy(() -> exerciseService.create(request))
+                .isInstanceOf(ExerciseAlreadyExistsException.class);
+
+        verify(exerciseRepository, org.mockito.Mockito.never()).save(any());
+    }
+
+    @Test
+    void create_whenTheUniqueConstraintFiresDespitePassingTheCheck_stillThrowsTheDomainException() {
+        // Simulates the race: two concurrent requests both pass the
+        // existsByNameIgnoreCase check before either has saved, so the
+        // second save is the one that actually hits the database's unique
+        // index. That must still surface as the same 409, not a raw 500.
+        CreateExerciseRequest request = new CreateExerciseRequest("Deadlift", MuscleGroup.BACK, null, null);
+        when(exerciseRepository.existsByNameIgnoreCase("Deadlift")).thenReturn(false);
+        when(exerciseRepository.save(any(Exercise.class)))
+                .thenThrow(new org.springframework.dao.DataIntegrityViolationException("duplicate key"));
+
+        assertThatThrownBy(() -> exerciseService.create(request)).isInstanceOf(ExerciseAlreadyExistsException.class);
     }
 }

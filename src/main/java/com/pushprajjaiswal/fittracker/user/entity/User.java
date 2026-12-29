@@ -59,4 +59,12 @@ public class User extends Auditable {
     @Column(name = "is_active", nullable = false)
     @Builder.Default
     private boolean active = true;
+
+    /**
+     * Per-user hydration target. Lives here until the platform grows a real
+     * preferences table; see the comment on the column in V11.
+     */
+    @Column(name = "daily_water_goal_ml", nullable = false)
+    @Builder.Default
+    private int dailyWaterGoalMl = 3000;
 }

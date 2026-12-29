@@ -1,15 +1,20 @@
 package com.pushprajjaiswal.fittracker.common.exception;
 
+import com.fasterxml.jackson.databind.exc.InvalidFormatException;
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 /**
  * Translates every exception the API can throw into a consistent
@@ -37,6 +42,54 @@ public class GlobalExceptionHandler {
 
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                 .body(ErrorResponse.of(HttpStatus.BAD_REQUEST, "Validation failed.", request.getRequestURI(), errors));
+    }
+
+    /**
+     * A body Jackson could not read at all - malformed JSON, or a value of
+     * the wrong shape such as {@code "loggedOn": "2026-08-24 84.30"}. The
+     * caller can fix this, so it is a 400. The parser's own message is not
+     * echoed back: it names internal types and can quote surrounding input.
+     */
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ErrorResponse> handleUnreadableBody(
+            HttpMessageNotReadableException ex, HttpServletRequest request) {
+        String message = ex.getCause() instanceof InvalidFormatException invalid && invalid.getPath() != null
+                        && !invalid.getPath().isEmpty()
+                ? "'%s' has an invalid value for its type."
+                        .formatted(invalid.getPath().get(invalid.getPath().size() - 1).getFieldName())
+                : "Request body is malformed or missing.";
+
+        log.warn("Unreadable request body on {}: {}", request.getRequestURI(), ex.getMessage());
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(ErrorResponse.of(HttpStatus.BAD_REQUEST, message, request.getRequestURI()));
+    }
+
+    /**
+     * A request parameter that cannot be converted to its declared type -
+     * typically an unknown enum constant such as {@code ?muscleGroup=BANANA}.
+     * That is the caller's mistake, so it must read as a 400 with the valid
+     * options listed, not as a generic 500.
+     */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ErrorResponse> handleTypeMismatch(
+            MethodArgumentTypeMismatchException ex, HttpServletRequest request) {
+        Class<?> requiredType = ex.getRequiredType();
+        String message = requiredType != null && requiredType.isEnum()
+                ? "'%s' is not a valid %s. Allowed values: %s"
+                        .formatted(
+                                ex.getValue(),
+                                ex.getName(),
+                                Arrays.stream(requiredType.getEnumConstants())
+                                        .map(Object::toString)
+                                        .collect(Collectors.joining(", ")))
+                : "'%s' is not a valid value for '%s'.".formatted(ex.getValue(), ex.getName());
+
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(ErrorResponse.of(
+                        HttpStatus.BAD_REQUEST,
+                        message,
+                        request.getRequestURI(),
+                        List.of(new ErrorResponse.ValidationError(ex.getName(), message))));
     }
 
     @ExceptionHandler(BadCredentialsException.class)

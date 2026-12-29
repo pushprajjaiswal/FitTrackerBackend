@@ -23,6 +23,17 @@
         <lombok-mapstruct-binding.version>0.2.0</lombok-mapstruct-binding.version>
         <jjwt.version>0.12.6</jjwt.version>
         <springdoc.version>2.6.0</springdoc.version>
+        <!-- Spring Boot 3.3.5's own BOM pins Testcontainers 1.19.8, which
+             negotiates a Docker Engine API path that this environment's
+             newer Docker Desktop answers with a degraded/blank response
+             (empty ServerVersion, HTTP 400) instead of the real payload -
+             even though the daemon itself is healthy, confirmed by curling
+             its /info endpoint directly. Overriding just this property is
+             the supported way to move a Spring-Boot-managed dependency
+             version without touching the parent. Staying on the 1.x line
+             (not 2.x) because spring-boot-testcontainers' @ServiceConnection
+             wiring is built against the Testcontainers 1.x API. -->
+        <testcontainers.version>1.21.4</testcontainers.version>
     </properties>
 
     <dependencies>
@@ -112,6 +123,36 @@
         <dependency>
             <groupId>org.springframework.security</groupId>
             <artifactId>spring-security-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+        <!-- Testcontainers: real PostgreSQL for integration tests, not mocks.
+             Versions come from spring-boot-dependencies' BOM import, so they
+             move in lockstep with the Spring Boot upgrade path. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-testcontainers</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- TestRestTemplate defaults to the JDK's HttpURLConnection, which
+             cannot handle a 401 response to a POST whose body it already
+             streamed - it throws HttpRetryException instead of returning the
+             401. The auth integration tests legitimately hit 401 on purpose
+             (bad login, a replayed refresh token), so AbstractIntegrationTest
+             swaps in this client instead. Version is managed by Boot's BOM. -->
+        <dependency>
+            <groupId>org.apache.httpcomponents.client5</groupId>
+            <artifactId>httpclient5</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>

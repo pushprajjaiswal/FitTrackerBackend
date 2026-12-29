@@ -46,6 +46,7 @@ public class AuthServiceImpl implements AuthService {
     private final JwtService jwtService;
     private final UserMapper userMapper;
     private final JwtProperties jwtProperties;
+    private final RefreshTokenRevocationService refreshTokenRevocationService;
 
     @Override
     @Transactional
@@ -98,7 +99,10 @@ public class AuthServiceImpl implements AuthService {
             log.warn(
                     "Reuse of a revoked refresh token detected for user {}. Revoking all sessions.",
                     storedToken.getUser().getId());
-            refreshTokenRepository.revokeAllByUserId(storedToken.getUser().getId());
+            // A separate REQUIRES_NEW transaction, not a call on this repository
+            // directly - see RefreshTokenRevocationService for why that distinction
+            // is what makes this revocation survive the throw below.
+            refreshTokenRevocationService.revokeAllSessions(storedToken.getUser().getId());
             throw new InvalidRefreshTokenException(
                     "This refresh token has already been used. All sessions have been revoked for security.");
         }

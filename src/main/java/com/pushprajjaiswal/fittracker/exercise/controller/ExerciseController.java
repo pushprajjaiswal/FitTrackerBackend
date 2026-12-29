@@ -5,6 +5,7 @@ import com.pushprajjaiswal.fittracker.common.response.PageResponse;
 import com.pushprajjaiswal.fittracker.exercise.dto.CreateExerciseRequest;
 import com.pushprajjaiswal.fittracker.exercise.dto.ExerciseResponse;
 import com.pushprajjaiswal.fittracker.exercise.dto.LastSessionResponse;
+import com.pushprajjaiswal.fittracker.exercise.enums.MuscleGroup;
 import com.pushprajjaiswal.fittracker.exercise.service.ExerciseService;
 import com.pushprajjaiswal.fittracker.security.JwtUserPrincipal;
 import com.pushprajjaiswal.fittracker.workout.service.WorkoutSessionService;
@@ -17,6 +18,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -46,8 +48,11 @@ public class ExerciseController {
     @GetMapping
     public ResponseEntity<ApiResponse<PageResponse<ExerciseResponse>>> search(
             @RequestParam(required = false) String query,
+            @RequestParam(required = false) MuscleGroup muscleGroup,
+            @RequestParam(required = false) String equipment,
             @PageableDefault(size = 20, sort = "name") Pageable pageable) {
-        return ResponseEntity.ok(ApiResponse.success(exerciseService.search(query, pageable)));
+        return ResponseEntity.ok(
+                ApiResponse.success(exerciseService.search(query, muscleGroup, equipment, pageable)));
     }
 
     @GetMapping("/{exerciseId}")
@@ -55,6 +60,16 @@ public class ExerciseController {
         return ResponseEntity.ok(ApiResponse.success(exerciseService.getById(exerciseId)));
     }
 
+    /**
+     * The exercise catalog is global and shared, not owned by whoever calls
+     * this - so unlike every other write in the API, "authenticated" is not
+     * enough. This is the first {@code @PreAuthorize} in the codebase; see
+     * {@code SecurityConfig}'s class comment for why {@code @EnableMethodSecurity}
+     * was switched on ahead of having anything to enforce with it. It reads
+     * against the JWT's {@code role} claim only, no database lookup, the same
+     * as every other authorization decision in this API.
+     */
+    @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
     @PostMapping
     public ResponseEntity<ApiResponse<ExerciseResponse>> create(
             @Valid @RequestBody CreateExerciseRequest request) {

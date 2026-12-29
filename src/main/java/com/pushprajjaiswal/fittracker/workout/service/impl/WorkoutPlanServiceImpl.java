@@ -13,6 +13,7 @@ import com.pushprajjaiswal.fittracker.workout.entity.WorkoutPlanDayExercise;
 import com.pushprajjaiswal.fittracker.workout.mapper.WorkoutPlanMapper;
 import com.pushprajjaiswal.fittracker.workout.repository.WorkoutPlanRepository;
 import com.pushprajjaiswal.fittracker.workout.service.WorkoutPlanService;
+import java.util.Comparator;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -35,7 +36,7 @@ public class WorkoutPlanServiceImpl implements WorkoutPlanService {
                 .findByUserIdAndActiveTrue(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("No active workout plan found."));
 
-        return workoutPlanMapper.toResponse(plan);
+        return workoutPlanMapper.toResponse(sortDaysIntoCalendarOrder(plan));
     }
 
     /**
@@ -61,7 +62,25 @@ public class WorkoutPlanServiceImpl implements WorkoutPlanService {
         WorkoutPlan saved = workoutPlanRepository.save(plan);
         log.info("Replaced active workout plan {} for user {}", saved.getId(), userId);
 
-        return workoutPlanMapper.toResponse(saved);
+        return workoutPlanMapper.toResponse(sortDaysIntoCalendarOrder(saved));
+    }
+
+    /**
+     * {@code WorkoutPlan.days} is deliberately not {@code @OrderBy("dayOfWeek")}
+     * - see that field's own comment: {@code dayOfWeek} is persisted as its
+     * enum name, and alphabetical order on "FRIDAY, MONDAY, ..." is not
+     * calendar order. This is the sort the entity's comment promises callers
+     * will do instead. Sorting the list in place is safe here: with no
+     * {@code @OrderColumn}, this {@code @OneToMany} has no persisted
+     * position for Hibernate to write back, so reordering it in memory
+     * affects only the response being built, never the database. Applied to
+     * both read paths - the freshly-built plan from a replace and the
+     * previously-persisted one from a plain fetch - so the guarantee holds
+     * regardless of which order the client submitted the days in.
+     */
+    private WorkoutPlan sortDaysIntoCalendarOrder(WorkoutPlan plan) {
+        plan.getDays().sort(Comparator.comparingInt(day -> day.getDayOfWeek().getValue()));
+        return plan;
     }
 
     private WorkoutPlanDay buildDay(WorkoutPlan plan, WorkoutPlanDayRequest dayRequest) {

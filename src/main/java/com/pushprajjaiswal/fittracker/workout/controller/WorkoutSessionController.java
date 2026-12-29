@@ -1,16 +1,24 @@
 package com.pushprajjaiswal.fittracker.workout.controller;
 
 import com.pushprajjaiswal.fittracker.common.response.ApiResponse;
+import com.pushprajjaiswal.fittracker.common.response.PageResponse;
 import com.pushprajjaiswal.fittracker.security.JwtUserPrincipal;
 import com.pushprajjaiswal.fittracker.workout.dto.StartWorkoutSessionRequest;
 import com.pushprajjaiswal.fittracker.workout.dto.UpdateSetLogRequest;
 import com.pushprajjaiswal.fittracker.workout.dto.WorkoutSessionResponse;
+import com.pushprajjaiswal.fittracker.workout.dto.WorkoutSessionSummaryResponse;
+import com.pushprajjaiswal.fittracker.workout.enums.WorkoutSessionStatus;
 import com.pushprajjaiswal.fittracker.workout.service.WorkoutSessionService;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import java.time.LocalDate;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.web.PageableDefault;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -20,6 +28,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -44,6 +53,21 @@ public class WorkoutSessionController {
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.success(response));
     }
 
+    /**
+     * Workout history, newest first. Returns a summary per session rather
+     * than full set logs - open a single session by id for the detail.
+     */
+    @GetMapping
+    public ResponseEntity<ApiResponse<PageResponse<WorkoutSessionSummaryResponse>>> getHistory(
+            @AuthenticationPrincipal JwtUserPrincipal principal,
+            @RequestParam(required = false) WorkoutSessionStatus status,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @PageableDefault(size = 20, sort = "startedAt", direction = Sort.Direction.DESC) Pageable pageable) {
+        return ResponseEntity.ok(ApiResponse.success(
+                workoutSessionService.getHistory(principal.userId(), status, from, to, pageable)));
+    }
+
     @GetMapping("/active")
     public ResponseEntity<ApiResponse<WorkoutSessionResponse>> getActive(
             @AuthenticationPrincipal JwtUserPrincipal principal) {
@@ -62,6 +86,17 @@ public class WorkoutSessionController {
             @AuthenticationPrincipal JwtUserPrincipal principal, @PathVariable UUID sessionId) {
         WorkoutSessionResponse response = workoutSessionService.finishSession(principal.userId(), sessionId);
         return ResponseEntity.ok(ApiResponse.success(response, "Workout session completed."));
+    }
+
+    /**
+     * Ends the session as abandoned rather than completed - the "I'm not
+     * finishing this workout" action, as distinct from {@link #finish}.
+     */
+    @PatchMapping("/{sessionId}/cancel")
+    public ResponseEntity<ApiResponse<WorkoutSessionResponse>> cancel(
+            @AuthenticationPrincipal JwtUserPrincipal principal, @PathVariable UUID sessionId) {
+        WorkoutSessionResponse response = workoutSessionService.cancelSession(principal.userId(), sessionId);
+        return ResponseEntity.ok(ApiResponse.success(response, "Workout session cancelled."));
     }
 
     @PatchMapping("/{sessionId}/set-logs/{setLogId}")

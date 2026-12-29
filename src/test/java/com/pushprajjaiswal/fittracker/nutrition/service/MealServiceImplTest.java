@@ -243,4 +243,94 @@ class MealServiceImplTest {
                 .orElseThrow();
         assertThat(copiedLunch.items()).isEmpty();
     }
+
+    @Test
+    void copyMeals_forATargetMealThatAlreadyHasItems_doesNotAddADuplicate() {
+        LocalDate fromDate = date;
+        LocalDate toDate = date.plusDays(1);
+
+        FoodItem foodItem = FoodItem.builder()
+                .id(UUID.randomUUID())
+                .name("Banana")
+                .serving("1 medium")
+                .kcal(105)
+                .protein(1)
+                .carbs(27)
+                .fat(0)
+                .build();
+        MealItem sourceItem = MealItem.builder()
+                .id(UUID.randomUUID())
+                .name("Banana")
+                .serving("1 medium")
+                .kcal(105)
+                .protein(1)
+                .carbs(27)
+                .fat(0)
+                .foodItem(foodItem)
+                .build();
+
+        Meal sourceBreakfast = Meal.builder()
+                .id(UUID.randomUUID())
+                .userId(userId)
+                .date(fromDate)
+                .mealType(MealType.BREAKFAST)
+                .build();
+        sourceBreakfast.getItems().add(sourceItem);
+
+        when(mealRepository.findByUserIdAndDateWithItems(userId, fromDate)).thenReturn(List.of(sourceBreakfast));
+
+        // The target day was already populated - by an earlier copy, or by
+        // the user themselves - with a different item.
+        MealItem alreadyThere = MealItem.builder()
+                .id(UUID.randomUUID())
+                .name("Oats")
+                .serving("100 g")
+                .kcal(389)
+                .protein(17)
+                .carbs(66)
+                .fat(7)
+                .build();
+        Meal targetBreakfast = Meal.builder()
+                .id(UUID.randomUUID())
+                .userId(userId)
+                .date(toDate)
+                .mealType(MealType.BREAKFAST)
+                .build();
+        targetBreakfast.getItems().add(alreadyThere);
+
+        when(mealRepository.findByUserIdAndDateAndMealType(userId, toDate, MealType.BREAKFAST))
+                .thenReturn(Optional.of(targetBreakfast));
+        when(mealRepository.findByUserIdAndDateAndMealType(userId, toDate, MealType.LUNCH))
+                .thenReturn(Optional.of(Meal.builder()
+                        .id(UUID.randomUUID())
+                        .userId(userId)
+                        .date(toDate)
+                        .mealType(MealType.LUNCH)
+                        .build()));
+        when(mealRepository.findByUserIdAndDateAndMealType(userId, toDate, MealType.DINNER))
+                .thenReturn(Optional.of(Meal.builder()
+                        .id(UUID.randomUUID())
+                        .userId(userId)
+                        .date(toDate)
+                        .mealType(MealType.DINNER)
+                        .build()));
+        when(mealRepository.findByUserIdAndDateAndMealType(userId, toDate, MealType.SNACKS))
+                .thenReturn(Optional.of(Meal.builder()
+                        .id(UUID.randomUUID())
+                        .userId(userId)
+                        .date(toDate)
+                        .mealType(MealType.SNACKS)
+                        .build()));
+
+        List<MealResponse> result = mealService.copyMeals(userId, new CopyMealsRequest(fromDate, toDate));
+
+        MealResponse breakfast = result.stream()
+                .filter(meal -> meal.mealType() == MealType.BREAKFAST)
+                .findFirst()
+                .orElseThrow();
+        // Still just the one item that was already there - not two, and not swapped for the source's.
+        assertThat(breakfast.items()).hasSize(1);
+        assertThat(breakfast.items().get(0).name()).isEqualTo("Oats");
+        verify(mealRepository, never()).save(targetBreakfast);
+    }
 }

@@ -15,6 +15,7 @@ import com.pushprajjaiswal.fittracker.auth.dto.RegisterRequest;
 import com.pushprajjaiswal.fittracker.auth.entity.RefreshToken;
 import com.pushprajjaiswal.fittracker.auth.repository.RefreshTokenRepository;
 import com.pushprajjaiswal.fittracker.auth.service.impl.AuthServiceImpl;
+import com.pushprajjaiswal.fittracker.auth.service.impl.RefreshTokenRevocationService;
 import com.pushprajjaiswal.fittracker.common.exception.EmailAlreadyExistsException;
 import com.pushprajjaiswal.fittracker.common.exception.InvalidCredentialsException;
 import com.pushprajjaiswal.fittracker.common.exception.InvalidRefreshTokenException;
@@ -59,6 +60,9 @@ class AuthServiceImplTest {
     @Mock
     private UserMapper userMapper;
 
+    @Mock
+    private RefreshTokenRevocationService refreshTokenRevocationService;
+
     private AuthServiceImpl authService;
 
     @BeforeEach
@@ -71,7 +75,8 @@ class AuthServiceImplTest {
                 authenticationManager,
                 jwtService,
                 userMapper,
-                jwtProperties);
+                jwtProperties,
+                refreshTokenRevocationService);
     }
 
     @Test
@@ -165,7 +170,8 @@ class AuthServiceImplTest {
 
         assertThatThrownBy(() -> authService.refresh(request)).isInstanceOf(InvalidRefreshTokenException.class);
 
-        verify(refreshTokenRepository).revokeAllByUserId(user.getId());
+        verify(refreshTokenRevocationService).revokeAllSessions(user.getId());
+        verify(refreshTokenRepository, never()).revokeAllByUserId(any());
     }
 
     @Test

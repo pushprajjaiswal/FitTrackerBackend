@@ -29,6 +29,11 @@ import org.springframework.transaction.annotation.Transactional;
  * exist. This stays correctly idempotent: the (user_id, date, meal_type)
  * unique constraint means repeated calls for the same date never create
  * duplicates, so the observable result never changes after the first call.
+ *
+ * <p>{@code copyMeals} is idempotent the same way, but by application logic
+ * rather than a database constraint: a target meal that already has items
+ * is left untouched rather than appended to, so calling copy twice for the
+ * same date pair does not double the target day's food.
  */
 @Service
 @RequiredArgsConstructor
@@ -91,6 +96,14 @@ public class MealServiceImpl implements MealService {
             }
 
             Meal targetMeal = getOrCreateMeal(userId, request.toDate(), sourceMeal.getMealType());
+            // Idempotency: a target meal that already has items has either
+            // already received this exact copy, or the user has started
+            // building that meal themselves. Either way, appending again
+            // would duplicate or clobber real data - so a non-empty target
+            // is left alone rather than added to.
+            if (!targetMeal.getItems().isEmpty()) {
+                continue;
+            }
             for (MealItem sourceItem : sourceMeal.getItems()) {
                 targetMeal.getItems().add(copySnapshot(targetMeal, sourceItem));
             }
